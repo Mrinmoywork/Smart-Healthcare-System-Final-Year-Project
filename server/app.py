@@ -95,7 +95,10 @@ def predict():
     try:
         symptoms = data["symptoms"]
         for symptom in symptoms:
+            if symptom not in symptoms_index_mapping:
+                return jsonify({'error': f'Unknown symptom: {symptom}'}), 400
             features[symptoms_index_mapping[symptom]] = 1
+
         y_pred = model.predict([features])
 
     except KeyError:
@@ -104,9 +107,10 @@ def predict():
     except Exception as e:
         return jsonify({'error': str(e)}), 400
 
-    disease = encoder.inverse_transform([y_pred])[0]
-    return jsonify({'prediction': disease}), 200
+    # FIX: remove extra wrapping list, force plain string
+    disease = encoder.inverse_transform(y_pred)[0]
+    return jsonify({'prediction': str(disease)}), 200
 
 
 if __name__ == '__main__':
-    app.run()
+    app.run(debug=True)

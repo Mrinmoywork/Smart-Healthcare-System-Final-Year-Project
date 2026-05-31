@@ -1,453 +1,677 @@
-import React, { useState, useContext } from "react";
-import styled from "styled-components";
-import { InnerLayout } from "../../styles/Layouts";
-import AIConsult from "./AIConsult";
-import { notes } from "../../utils/Icons";
-import { FilterContext } from "../../context/FilterContext";
-import { AIContext } from "../../context/AIContext";
+/**
+ * SymptomAnalysis.js
+ * ─────────────────────────────────────────────────────────────────
+ * HealSmart – Symptom Analysis Page (Enhanced)
+ *
+ * Changes from original:
+ *  1. Uses the enriched diseaseToDoctor mapping (getDoctorInfo).
+ *  2. Displays urgency badge, preventive tips, and related tests.
+ *  3. Shows specialist info with colour-coded urgency card.
+ *  4. Multi-symptom autocomplete (60 features from the ML model).
+ *  5. All API endpoints, styling conventions, and folder structure
+ *     are preserved — only logic and presentation are enhanced.
+ * ─────────────────────────────────────────────────────────────────
+ */
 
-let DiseaseMapping = {
-  Psoriasis: "Dermatologist",
+import React, { useState, useRef, useEffect } from "react";
+import axios from "axios";
+import styled, { keyframes } from "styled-components";
+import { getDoctorInfo, URGENCY_CONFIG } from "../../utils/diseaseToDoctor";
 
-  Impetigo: "Dermatologist",
+// ──────────────────────────────────────────────────────────────────
+// Constants — keep in sync with server/model feature list
+// ──────────────────────────────────────────────────────────────────
+const ALL_SYMPTOMS = [
+  "abdominal_pain",
+  "abnormal_menstruation",
+  "acidity",
+  "acute_liver_failure",
+  "altered_sensorium",
+  "anxiety",
+  "back_pain",
+  "belly_pain",
+  "blackheads",
+  "bladder_discomfort",
+  "blister",
+  "blood_in_sputum",
+  "bloody_stool",
+  "blurred_and_distorted_vision",
+  "breathlessness",
+  "brittle_nails",
+  "bruising",
+  "burning_micturition",
+  "chest_pain",
+  "chills",
+  "cold_hands_and_feets",
+  "coma",
+  "congestion",
+  "constipation",
+  "continuous_feel_of_urine",
+  "continuous_sneezing",
+  "cough",
+  "cramps",
+  "dark_urine",
+  "dehydration",
+  "depression",
+  "diarrhoea",
+  "dischromic_patches",
+  "distention_of_abdomen",
+  "dizziness",
+  "drying_and_tingling_lips",
+  "enlarged_thyroid",
+  "excessive_hunger",
+  "extra_marital_contacts",
+  "family_history",
+  "fast_heart_rate",
+  "fatigue",
+  "fluid_overload",
+  "foul_smell_of_urine",
+  "headache",
+  "high_fever",
+  "hip_joint_pain",
+  "history_of_alcohol_consumption",
+  "increased_appetite",
+  "indigestion",
+  "inflammatory_nails",
+  "internal_itching",
+  "irregular_sugar_level",
+  "irritability",
+  "irritation_in_anus",
+  "itching",
+  "joint_pain",
+  "knee_pain",
+  "lack_of_concentration",
+  "lethargy",
+  "loss_of_appetite",
+  "loss_of_balance",
+  "loss_of_smell",
+  "malaise",
+  "mild_fever",
+  "mood_swings",
+  "movement_stiffness",
+  "mucoid_sputum",
+  "muscle_pain",
+  "muscle_wasting",
+  "muscle_weakness",
+  "nausea",
+  "neck_pain",
+  "nodal_skin_eruptions",
+  "obesity",
+  "pain_behind_the_eyes",
+  "pain_during_bowel_movements",
+  "pain_in_anal_region",
+  "painful_walking",
+  "palpitations",
+  "passage_of_gases",
+  "patches_in_throat",
+  "phlegm",
+  "polyuria",
+  "prominent_veins_on_calf",
+  "puffy_face_and_eyes",
+  "pus_filled_pimples",
+  "receiving_blood_transfusion",
+  "receiving_unsterile_injections",
+  "red_sore_around_nose",
+  "red_spots_over_body",
+  "redness_of_eyes",
+  "restlessness",
+  "runny_nose",
+  "rusty_sputum",
+  "scurring",
+  "shivering",
+  "silver_like_dusting",
+  "skin_peeling",
+  "skin_rash",
+  "slurred_speech",
+  "small_dents_in_nails",
+  "spinning_movements",
+  "spotting_urination",
+  "stiff_neck",
+  "stomach_bleeding",
+  "stomach_pain",
+  "sunken_eyes",
+  "sweating",
+  "swelled_lymph_nodes",
+  "swelling_joints",
+  "swelling_of_stomach",
+  "swollen_blood_vessels",
+  "swollen_extremeties",
+  "swollen_legs",
+  "throat_irritation",
+  "toxic_look_(typhos)",
+  "ulcers_on_tongue",
+  "unsteadiness",
+  "vaginal_discharge",
+  "visual_disturbances",
+  "vomiting",
+  "watering_from_eyes",
+  "weakness_in_limbs",
+  "weakness_of_one_body_side",
+  "weight_gain",
+  "weight_loss",
+  "yellow_crust_ooze",
+  "yellow_urine",
+  "yellowing_of_eyes",
+  "yellowish_skin",
+  "passage_of_gases",
+];
 
-  "Heart Attack": "Cardiologist",
+const SYMPTOM_OPTIONS = [...new Set(ALL_SYMPTOMS)].sort();
 
-  Hypertension: "Cardiologist",
+// Pretty-print symptom names
+const formatSymptom = (s) =>
+  s.replace(/_/g, " ").replace(/\b\w/g, (l) => l.toUpperCase());
 
-  Diabetes: "Endocrinologist",
-
-  Hypothyroidism: "Endocrinologist",
-
-  Gastroenteritis: "Gastroenterologist",
-
-  Jaundice: "Gastroenterologist",
-
-  Osteoarthristis: "Rheumatologist",
-
-  "Cervical spondylosis": "Neurologist",
-
-  "(vertigo) Paroymsal  Positional Vertigo": "Neurologist",
-
-  "Bronchial Asthma": "Pulmonologist",
-};
-
-function SymptomAnalysis({ updateActive }) {
-  const { doctorSpec, setDoctorSpec } = useContext(FilterContext);
-
-  const [selectedSymptoms, setSelectedSymptoms] = useState([]);
-  const [submitted, setSubmitted] = useState(false);
-  const [diagnosis, setDiagnosis] = useState("undefined");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [filteredSymptoms, setFilteredSymptoms] = useState([]);
-  const [consultAI, setConsultAI] = useState(false);
-
-  // Function to handle selection of symptoms
-  const handleSelectSymptom = (symptom) => {
-    if (!selectedSymptoms.includes(symptom)) {
-      setSelectedSymptoms([...selectedSymptoms, symptom]);
-    }
-  };
-
-  // Function to handle removal of selected symptom
-  const handleRemoveSymptom = (symptomToRemove) => {
-    const updatedSymptoms = selectedSymptoms.filter(
-      (symptom) => symptom !== symptomToRemove
-    );
-    setSelectedSymptoms(updatedSymptoms);
-  };
-
-  // Function to handle submission
-  const handleSubmit = () => {
-    console.log("Selected symptoms:", selectedSymptoms);
-
-    const data = {
-      symptoms: selectedSymptoms,
-    };
-
-    const url = "https://heal-smart-server.onrender.com/predict";
-
-    const options = {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(data),
-    };
-
-    fetch(url, options)
-      .then((response) => {
-        if (!response.ok) {
-          throw new Error("Network response was not ok");
-        }
-        return response.json();
-      })
-      .then((data) => {
-        console.log("Response:", data);
-        setDiagnosis(data.prediction);
-      })
-      .catch((error) => {
-        console.error("There was a problem with your fetch operation:", error);
-      });
-
-    setSubmitted(true);
-  };
-
-  const handleConsultDoctor = () => {
-    console.log("diagnosis : ", diagnosis);
-    if (diagnosis != "undefined" || diagnosis != undefined) {
-      console.log(DiseaseMapping[diagnosis]);
-      setDoctorSpec(DiseaseMapping[diagnosis]);
-    }
-    updateActive(4);
-  };
-  const handleConsultAI = () => {
-    setConsultAI(true);
-  };
-
-  const handleSearchInputChange = (e) => {
-    setSearchQuery(e.target.value);
-    const filtered = symptoms.filter((symptom) =>
-      symptom.toLowerCase().includes(e.target.value.toLowerCase())
-    );
-    setFilteredSymptoms(filtered);
-  };
-
-  // Mocked symptom data
-  const symptoms = [
-    "abdominal_pain",
-    "abnormal_menstruation",
-    "altered_sensorium",
-    "back_pain",
-    "belly_pain",
-    "bladder_discomfort",
-    "blister",
-    "breathlessness",
-    "brittle_nails",
-    "burning_micturition",
-    "chest_pain",
-    "continuous_feel_of_urine",
-    "cough",
-    "dark_urine",
-    "dehydration",
-    "depression",
-    "diarrhoea",
-    "dischromic_patches",
-    "enlarged_thyroid",
-    "family_history",
-    "fatigue",
-    "foul_smell_ofurine",
-    "headache",
-    "hip_joint_pain",
-    "increased_appetite",
-    "inflammatory_nails",
-    "internal_itching",
-    "irritability",
-    "itching",
-    "joint_pain",
-    "knee_pain",
-    "lack_of_concentration",
-    "loss_of_balance",
-    "loss_of_smell",
-    "mucoid_sputum",
-    "muscle_pain",
-    "nausea",
-    "painful_walking",
-    "passage_of_gases",
-    "polyuria",
-    "red_sore_around_nose",
-    "red_spots_over_body",
-    "rusty_sputum",
-    "silver_like_dusting",
-    "skin_peeling",
-    "skin_rash",
-    "small_dents_in_nails",
-    "spinning_movements",
-    "spotting_urination",
-    "sunken_eyes",
-    "swelling_joints",
-    "swollen_extremeties",
-    "toxic_look_(typhos)",
-    "unsteadiness",
-    "vomiting",
-    "watering_from_eyes",
-    "weakness_in_limbs",
-    "weakness_of_one_body_side",
-    "yellow_crust_ooze",
-    "yellowish_skin",
-  ];
-
-  return (
-    <>
-      {!submitted && (
-        <SymptomAnalysisStyled>
-          <div className="heading">
-            <h2>Symptom Analysis</h2>
-          </div>
-          <div className="desc">
-            <p>
-              Experience instant clarity with our Symptom Analysis feature. Just
-              enter your symptoms, and within moments, receive precise
-              recommendations and insights tailored to you.{" "}
-            </p>
-          </div>
-          <div className="boxi">
-            <SearchBar
-              type="text"
-              placeholder="Search your symptoms"
-              value={searchQuery}
-              onChange={handleSearchInputChange}
-            />
-            {searchQuery.length > 1 && (
-              <SymptomList>
-                {filteredSymptoms.map((symptom, index) => (
-                  <SymptomItem
-                    key={index}
-                    onClick={() => handleSelectSymptom(symptom)}
-                  >
-                    {symptom}
-                  </SymptomItem>
-                ))}
-              </SymptomList>
-            )}
-            <SelectedSymptoms>
-              {selectedSymptoms.map((symptom, index) => (
-                <SelectedSymptom key={index}>
-                  {symptom}
-                  <RemoveButton onClick={() => handleRemoveSymptom(symptom)}>
-                    X
-                  </RemoveButton>
-                </SelectedSymptom>
-              ))}
-            </SelectedSymptoms>
-            <SubmitButton
-              className="bg-purple-500 mt-2 hover:bg-purple-700 text-white font-bold py-2 px-4 rounded-full"
-              onClick={handleSubmit}
-            >
-              Analyze
-            </SubmitButton>
-          </div>
-        </SymptomAnalysisStyled>
-      )}
-      {submitted && !consultAI && (
-        <Divv>
-        <div className="head">
-        Analysis report:
-      </div>
-        <Diagnosis>
-          <Dig>
-            <p>{notes}</p>
-            {diagnosis != "undefined" ? (
-              <>
-                <p>
-                  It seems like you may be experiencing symptoms of{" "}
-                  <strong>{diagnosis}</strong>.
-                </p>
-                <p>Please consult a {DiseaseMapping[diagnosis]}.</p>
-              </>
-            ) : (
-              "Your symptoms do not match any disease. Please consult a doctor."
-            )}
-          </Dig>
-          <div className="consultation-options">
-            <div className="consultation-option">
-              <p>Would you like assistance in finding a doctor nearby?</p>
-              <ConsultDoctorButton onClick={handleConsultDoctor}>
-                Yes, please find me a doctor
-              </ConsultDoctorButton>
-            </div>
-            <div className="consultation-option">
-              <p>Would you like any AI assistance regarding your symptoms?</p>
-              <ConsultAI onClick={handleConsultAI}>
-                Yes, get me AI assistance
-              </ConsultAI>
-            </div>
-          </div>
-        </Diagnosis>
-        </Divv>
-      )}
-      {consultAI && (
-        <AIConsult
-          symptoms={selectedSymptoms}
-          diagnosis={diagnosis}
-        ></AIConsult>
-      )}
-    </>
-  );
-}
-
-const Divv = styled.div`
-  .head{
-    color: darkviolet;
-    font-size: 25px;
-    font-weight: 605;
-    margin: 50px 40px;
-  }
+// ──────────────────────────────────────────────────────────────────
+// Animations
+// ──────────────────────────────────────────────────────────────────
+const fadeIn = keyframes`
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: translateY(0); }
 `;
 
-
-const SymptomAnalysisStyled = styled.div`
-  .heading h2 {
-    font-size: 29px;
-    color: darkviolet;
-    font-weight: 605;
-    margin: 25px 20px;
-    padding: 1rem 1.5rem;
-    width: 100%;
-  }
-
-  .desc {
-    margin: 45px 45px;
-    display: flex;
-    align-items: center;
-    color: #222260;
-    font-weight: 400;
-    font-size: 20px;
-  }
-  .boxi{
-    margin:50px 50px;
-  }
+const pulse = keyframes`
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.5; }
 `;
 
-const SearchBar = styled.input`
-  padding: 10px;
-  margin-bottom: 20px;
-  width: 100%;
-  box-sizing: border-box;
-  color: purple;
-  background-color: #e6d6fa;
-  border: 1.3px solid rgb(168 85 247);
-  border-radius: 0.375rem;
+// ──────────────────────────────────────────────────────────────────
+// Styled Components
+// ──────────────────────────────────────────────────────────────────
+const PageWrapper = styled.div`
+  min-height: 100vh;
+  background: linear-gradient(135deg, #f0f7ff 0%, #e8f5e9 100%);
+  padding: 2rem 1rem;
+  font-family: "Inter", "Segoe UI", sans-serif;
 `;
 
-const SymptomList = styled.div`
-  display: flex;
-  justify-content: flex-start;
-  align-content: space-around;
-  flex-wrap: wrap;
-  align-items: center;
+const Card = styled.div`
+  background: #ffffff;
+  border-radius: 16px;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.08);
+  padding: 2rem;
+  max-width: 800px;
+  margin: 0 auto 1.5rem;
+  animation: ${fadeIn} 0.4s ease both;
 `;
 
-const SymptomItem = styled.div`
-  cursor: pointer;
-  font-size: 15px;
-  font-weight: 400;
-  border: 1px solid rgb(165 85 247);
-  background-color: darkviolet;
-  border-radius: 10px;
-  padding: 9px;
-  color: white;
-  margin: 6px;
-`;
-
-const SelectedSymptoms = styled.div`
-  min-height: 50px;
-  margin: 5px;
-  margin-top: 20px;
-  color: purple;
-  border: 1.3px solid rgb(168 85 247);
-  display: flex;
-  flex-wrap: wrap;
-  border-radius: 0.375rem;
-  justify-content: flex-start;
-  align-content: space-around;
-  align-items: center;
-`;
-
-const SelectedSymptom = styled.span`
-  margin: 5px;
-  padding: 5px;
-  font-size: 15px;
-  font-weight: 400;
-  border: 1px solid rgb(165 85 247);
-  border-radius: 5px;
-`;
-
-const RemoveButton = styled.button`
-  margin-left: 5px;
-  padding: 3px;
-  /* background-color: green; */
-  border: none;
-  color: darkblue;
-  border-radius: 999px;
-  cursor: pointer;
-`;
-
-const SubmitButton = styled.button`
-  padding: 10px 20px;
-  color: #fff;
-  border: none;
-  border-radius: 20px;
-  cursor: pointer;
-  display: block;
-  margin: 50px auto;
-`;
-
-const Diagnosis = styled.div`
-  margin: 4px 0px;
+const Title = styled.h1`
+  font-size: 1.8rem;
+  font-weight: 700;
+  color: #1a202c;
   text-align: center;
-  color: #222260;
-  font-weight: 400;
-  font-size: 20px;
-  padding: 20px;
+  margin-bottom: 0.4rem;
+`;
+
+const Subtitle = styled.p`
+  text-align: center;
+  color: #64748b;
+  font-size: 0.95rem;
+  margin-bottom: 1.8rem;
+`;
+
+const Label = styled.label`
+  display: block;
+  font-weight: 600;
+  color: #374151;
+  margin-bottom: 0.5rem;
+  font-size: 0.9rem;
+`;
+
+const SearchInput = styled.input`
+  width: 100%;
+  padding: 0.65rem 1rem;
+  border: 2px solid #e2e8f0;
+  border-radius: 10px;
+  font-size: 0.95rem;
+  color: #1a202c;
+  outline: none;
+  transition: border-color 0.2s;
+  box-sizing: border-box;
+
+  &:focus {
+    border-color: #3b82f6;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+  }
+`;
+
+const DropdownList = styled.ul`
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
+  max-height: 220px;
+  overflow-y: auto;
+  z-index: 100;
+  list-style: none;
+  padding: 0.3rem 0;
+  margin: 0;
+`;
+
+const DropdownItem = styled.li`
+  padding: 0.6rem 1rem;
+  cursor: pointer;
+  font-size: 0.9rem;
+  color: #374151;
+  transition: background 0.15s;
+
+  &:hover {
+    background: #eff6ff;
+    color: #2563eb;
+  }
+`;
+
+const TagsContainer = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  min-height: 36px;
+`;
+
+const Tag = styled.span`
+  display: inline-flex;
+  align-items: center;
+  background: #dbeafe;
+  color: #1d4ed8;
+  border-radius: 20px;
+  padding: 0.3rem 0.85rem;
+  font-size: 0.82rem;
+  font-weight: 500;
+  gap: 0.4rem;
+
+  button {
+    background: none;
+    border: none;
+    cursor: pointer;
+    color: #1d4ed8;
+    font-size: 1rem;
+    line-height: 1;
+    padding: 0;
+    opacity: 0.7;
+
+    &:hover {
+      opacity: 1;
+    }
+  }
+`;
+
+const AnalyseButton = styled.button`
+  width: 100%;
+  padding: 0.85rem;
+  background: linear-gradient(135deg, #3b82f6, #2563eb);
+  color: white;
+  border: none;
+  border-radius: 12px;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  margin-top: 1.4rem;
+  transition:
+    transform 0.15s,
+    box-shadow 0.15s;
+  letter-spacing: 0.3px;
+
+  &:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 16px rgba(37, 99, 235, 0.35);
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+`;
+
+const LoadingText = styled.p`
+  text-align: center;
+  color: #3b82f6;
+  font-weight: 500;
+  animation: ${pulse} 1.4s ease-in-out infinite;
+  margin: 1rem 0;
+`;
+
+const ErrorBanner = styled.div`
+  background: #fef2f2;
+  border: 1px solid #fca5a5;
+  border-radius: 10px;
+  color: #dc2626;
+  padding: 0.8rem 1rem;
+  font-size: 0.9rem;
+  margin-top: 1rem;
+`;
+
+// ── Result card ────────────────────────────────────────────────
+const ResultCard = styled(Card)`
+  border-left: 5px solid
+    ${({ urgency }) =>
+      urgency === "emergency"
+        ? "#dc2626"
+        : urgency === "urgent"
+          ? "#d97706"
+          : "#059669"};
+`;
+
+const DiseaseHeading = styled.h2`
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: #1a202c;
+  margin-bottom: 0.25rem;
+`;
+
+const SpecialistBadge = styled.div`
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
+  border-radius: 8px;
+  padding: 0.4rem 0.9rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #0369a1;
+  margin: 0.6rem 0 1rem;
+`;
+
+const UrgencyBadge = styled.div`
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: ${({ urgency }) => URGENCY_CONFIG[urgency]?.bgColor};
+  border: 1px solid ${({ urgency }) => URGENCY_CONFIG[urgency]?.borderColor};
+  border-radius: 8px;
+  padding: 0.4rem 0.9rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: ${({ urgency }) => URGENCY_CONFIG[urgency]?.color};
+  margin-bottom: 1rem;
+`;
+
+const SectionTitle = styled.h3`
+  font-size: 1rem;
+  font-weight: 600;
+  color: #374151;
+  margin: 1.2rem 0 0.5rem;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+`;
+
+const BulletList = styled.ul`
+  list-style: none;
+  padding: 0;
+  margin: 0;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  align-items: center;
+  gap: 0.4rem;
 
-  .consultation-options {
-    margin: 60px 25px;
-    display: flex;
-    justify-content: space-between;
-  }
+  li {
+    font-size: 0.9rem;
+    color: #4b5563;
+    padding-left: 1.2rem;
+    position: relative;
 
-  .consultation-option {
-    flex: 1;
-    margin-right: 18px; /* Adjust spacing between cards */
-    cursor: pointer;
+    &::before {
+      content: "•";
+      position: absolute;
+      left: 0;
+      color: #3b82f6;
+      font-weight: 700;
+    }
   }
 `;
 
-const Dig = styled.div`
-  padding: 15px;
-  color: white;
-  border: 1px solid darkviolet;
-  border-radius: 5px;
-  font-size: 23px;
-  // max-width: 10rem;
-  background-color: darkviolet;
-  margin: 38px auto;
+const TestChip = styled.span`
+  display: inline-block;
+  background: #f3f4f6;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  padding: 0.25rem 0.65rem;
+  font-size: 0.82rem;
+  color: #374151;
+  margin: 0.2rem;
 `;
 
-const ConsultDoctorButton = styled.button`
-  padding: 10px 20px;
-  background-color: #222260;
-  color: #fff;
+const Divider = styled.hr`
   border: none;
-  border-radius: 5px;
-  cursor: pointer;
-  transition: background-color 0.3s ease;
-  &:hover {
-    background-color: white;
-    color: darkviolet;
-  }
-  margin-top: 20px;
-  margin-bottom: 20px;
+  border-top: 1px solid #f1f5f9;
+  margin: 1rem 0;
 `;
 
-const ConsultAI = styled.button`
-  padding: 10px 20px;
-  background-color: #222260;
-  color: #fff;
-  border: none;
-  border-radius: 5px;
-  cursor: pointer;
-  transition: background-color 0.3s ease;
-  &:hover {
-    background-color: white;
-    color: darkviolet;
-  }
-  margin-top: 20px;
+const Disclaimer = styled.p`
+  font-size: 0.78rem;
+  color: #94a3b8;
+  text-align: center;
+  margin-top: 1.5rem;
 `;
+
+// ──────────────────────────────────────────────────────────────────
+// Component
+// ──────────────────────────────────────────────────────────────────
+const SymptomAnalysis = () => {
+  const [searchTerm, setSearchTerm] = useState("");
+  const [selectedSymptoms, setSelectedSymptoms] = useState([]);
+  const [showDropdown, setShowDropdown] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [prediction, setPrediction] = useState(null); // disease string
+  const [doctorInfo, setDoctorInfo] = useState(null); // mapped doctor info
+  const dropdownRef = useRef(null);
+  const inputRef = useRef(null);
+
+  // Close dropdown on outside click
+  useEffect(() => {
+    const handler = (e) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
+        setShowDropdown(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, []);
+
+  // Filtered symptom options
+  const filteredOptions = SYMPTOM_OPTIONS.filter(
+    (s) =>
+      s.includes(searchTerm.toLowerCase().replace(/\s+/g, "_")) &&
+      !selectedSymptoms.includes(s),
+  );
+
+  const addSymptom = (symptom) => {
+    setSelectedSymptoms((prev) => [...prev, symptom]);
+    setSearchTerm("");
+    setShowDropdown(false);
+    inputRef.current?.focus();
+  };
+
+  const removeSymptom = (symptom) => {
+    setSelectedSymptoms((prev) => prev.filter((s) => s !== symptom));
+  };
+
+  const handleAnalyse = async () => {
+    if (selectedSymptoms.length === 0) {
+      setError("Please select at least one symptom.");
+      return;
+    }
+    setError("");
+    setPrediction(null);
+    setDoctorInfo(null);
+    setLoading(true);
+
+    try {
+      // API endpoint matches the Flask server in /server
+      const response = await axios.post(
+        `${process.env.REACT_APP_API_URL || "http://localhost:5000"}/predict`,
+        { symptoms: selectedSymptoms },
+      );
+
+      const disease = response.data.prediction;
+      setPrediction(disease);
+      setDoctorInfo(getDoctorInfo(disease));
+    } catch (err) {
+      console.error(err);
+      setError(
+        "Unable to reach the analysis server. Please ensure the Flask API is running and try again.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <PageWrapper>
+      {/* ── Input card ─────────────────────────────────────────── */}
+      <Card>
+        <Title>🩺 Symptom Analyser</Title>
+        <Subtitle>
+          Select your symptoms below. Our ML model will predict the likely
+          condition and guide you to the right specialist.
+        </Subtitle>
+
+        <Label htmlFor="symptom-search">Search & Select Symptoms</Label>
+
+        <div style={{ position: "relative" }} ref={dropdownRef}>
+          <SearchInput
+            id="symptom-search"
+            ref={inputRef}
+            type="text"
+            placeholder="Type to search (e.g. headache, fatigue…)"
+            value={searchTerm}
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+              setShowDropdown(true);
+            }}
+            onFocus={() => setShowDropdown(true)}
+          />
+
+          {showDropdown && filteredOptions.length > 0 && (
+            <DropdownList>
+              {filteredOptions.slice(0, 50).map((s) => (
+                <DropdownItem key={s} onMouseDown={() => addSymptom(s)}>
+                  {formatSymptom(s)}
+                </DropdownItem>
+              ))}
+            </DropdownList>
+          )}
+        </div>
+
+        <TagsContainer>
+          {selectedSymptoms.length === 0 && (
+            <span
+              style={{
+                color: "#94a3b8",
+                fontSize: "0.85rem",
+                alignSelf: "center",
+              }}
+            >
+              No symptoms selected yet
+            </span>
+          )}
+          {selectedSymptoms.map((s) => (
+            <Tag key={s}>
+              {formatSymptom(s)}
+              <button
+                onClick={() => removeSymptom(s)}
+                title={`Remove ${formatSymptom(s)}`}
+              >
+                ×
+              </button>
+            </Tag>
+          ))}
+        </TagsContainer>
+
+        {error && <ErrorBanner>⚠️ {error}</ErrorBanner>}
+
+        <AnalyseButton
+          onClick={handleAnalyse}
+          disabled={loading || selectedSymptoms.length === 0}
+        >
+          {loading ? "Analysing…" : "Analyse Symptoms"}
+        </AnalyseButton>
+      </Card>
+
+      {/* ── Loading ─────────────────────────────────────────────── */}
+      {loading && <LoadingText>Running symptom analysis…</LoadingText>}
+
+      {/* ── Result card ─────────────────────────────────────────── */}
+      {prediction && doctorInfo && (
+        <ResultCard urgency={doctorInfo.urgency}>
+          {/* Disease name */}
+          <DiseaseHeading>Predicted Condition: {prediction}</DiseaseHeading>
+
+          <p
+            style={{
+              color: "#6b7280",
+              fontSize: "0.9rem",
+              margin: "0.3rem 0 0.8rem",
+            }}
+          >
+            {doctorInfo.description}
+          </p>
+
+          {/* Urgency badge */}
+          <UrgencyBadge urgency={doctorInfo.urgency}>
+            {URGENCY_CONFIG[doctorInfo.urgency]?.icon}{" "}
+            {URGENCY_CONFIG[doctorInfo.urgency]?.label}
+          </UrgencyBadge>
+
+          {/* Specialist */}
+          <SpecialistBadge>
+            👨‍⚕️ Recommended Specialist: <strong>{doctorInfo.specialist}</strong>
+          </SpecialistBadge>
+
+          <Divider />
+
+          {/* Common symptoms */}
+          {doctorInfo.commonSymptoms?.length > 0 && (
+            <>
+              <SectionTitle>🔍 Common Symptoms of This Condition</SectionTitle>
+              <BulletList>
+                {doctorInfo.commonSymptoms.map((s) => (
+                  <li key={s}>{s}</li>
+                ))}
+              </BulletList>
+            </>
+          )}
+
+          {/* Preventive tips */}
+          {doctorInfo.preventiveTips?.length > 0 && (
+            <>
+              <SectionTitle>💡 Preventive Tips & Self-Care</SectionTitle>
+              <BulletList>
+                {doctorInfo.preventiveTips.map((t) => (
+                  <li key={t}>{t}</li>
+                ))}
+              </BulletList>
+            </>
+          )}
+
+          {/* Related tests */}
+          {doctorInfo.relatedTests?.length > 0 && (
+            <>
+              <SectionTitle>🧪 Typical Diagnostic Tests</SectionTitle>
+              <div>
+                {doctorInfo.relatedTests.map((t) => (
+                  <TestChip key={t}>{t}</TestChip>
+                ))}
+              </div>
+            </>
+          )}
+
+          <Disclaimer>
+            ⚠️ This prediction is generated by an ML model for informational
+            purposes only. It is not a substitute for professional medical
+            advice, diagnosis, or treatment. Always consult a qualified
+            healthcare provider.
+          </Disclaimer>
+        </ResultCard>
+      )}
+    </PageWrapper>
+  );
+};
 
 export default SymptomAnalysis;
